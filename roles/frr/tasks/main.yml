@@ -1,0 +1,37 @@
+---
+- name: Install FRR
+  ansible.builtin.apt:
+    name: frr
+    state: present
+    update_cache: yes
+
+- name: Enable bgpd in /etc/frr/daemons
+  ansible.builtin.lineinfile:
+    path: /etc/frr/daemons
+    regexp: '^{{ item.option }}='
+    line: '{{ item.option }}=yes'
+  loop:
+    - { option: 'bgpd' }
+    - { option: 'vtysh_enable' }
+
+- name: Deploy FRR configuration
+  ansible.builtin.template:
+    src: frr.conf.j2
+    dest: /etc/frr/frr.conf
+    owner: frr
+    group: frr
+    mode: "0644"
+  notify:
+    - reload frr
+
+- name: Ensure FRR is started and enabled
+  ansible.builtin.systemd:
+    name: frr
+    enabled: true
+    state: started
+    daemon_reload: yes
+
+- name: Restart FRR to apply configuration
+  ansible.builtin.systemd:
+    name: frr
+    state: restarted

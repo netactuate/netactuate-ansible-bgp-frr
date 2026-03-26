@@ -1,0 +1,74 @@
+frr defaults traditional
+hostname {{ nodesetup.hostname | default(inventory_hostname) }}
+log syslog informational
+service integrated-vtysh-config
+!
+router bgp {{ nodesetup.bgp_peers.localasn }}
+ bgp router-id {{ ansible_ssh_host }}
+ no bgp hard-administrative-reset
+ no bgp graceful-restart notification
+ no bgp network import-check
+{% for peer in nodesetup.bgp_peers.IPv4 %}
+ neighbor {{ peer }} remote-as {{ nodesetup.bgp_peers.peerasn }}
+ neighbor {{ peer }} update-source {{ nodesetup.bgp_peers.localpeerv4 }}
+{% endfor %}
+{% if 'IPv6' in nodesetup.bgp_peers and nodesetup.bgp_peers['IPv6'] | length %}
+{% for peer in nodesetup.bgp_peers.IPv6 %}
+ neighbor {{ peer }} remote-as {{ nodesetup.bgp_peers.peerasn }}
+ neighbor {{ peer }} update-source {{ nodesetup.bgp_peers.localpeerv6 }}
+{% endfor %}
+{% endif %}
+ !
+ address-family ipv4 unicast
+{% for prefix in bgp_networks.IPv4 %}
+  network {{ prefix.net }}
+{% endfor %}
+{% for peer in nodesetup.bgp_peers.IPv4 %}
+  neighbor {{ peer }} route-map ACCEPT-IN in
+  neighbor {{ peer }} route-map EXPORT-BGP-V4 out
+{% endfor %}
+ exit-address-family
+ !
+{% if 'IPv6' in bgp_networks and bgp_networks['IPv6'] | length %}
+ address-family ipv6 unicast
+{% for prefix in bgp_networks.IPv6 %}
+  network {{ prefix.net }}
+{% endfor %}
+{% if 'IPv6' in nodesetup.bgp_peers and nodesetup.bgp_peers['IPv6'] | length %}
+{% for peer in nodesetup.bgp_peers.IPv6 %}
+  neighbor {{ peer }} activate
+  neighbor {{ peer }} route-map ACCEPT-IN in
+  neighbor {{ peer }} route-map EXPORT-BGP-V6 out
+{% endfor %}
+{% endif %}
+ exit-address-family
+{% endif %}
+exit
+!
+ip prefix-list BGP-ANNOUNCE-V4 seq 5 deny 0.0.0.0/0
+{% for prefix in bgp_networks.IPv4 %}
+ip prefix-list BGP-ANNOUNCE-V4 seq {{ 10 + loop.index }} permit {{ prefix.net }}
+{% endfor %}
+!
+{% if 'IPv6' in bgp_networks and bgp_networks['IPv6'] | length %}
+ipv6 prefix-list BGP-ANNOUNCE-V6 seq 5 deny ::/0
+{% for prefix in bgp_networks.IPv6 %}
+ipv6 prefix-list BGP-ANNOUNCE-V6 seq {{ 10 + loop.index }} permit {{ prefix.net }}
+{% endfor %}
+!
+{% endif %}
+route-map EXPORT-BGP-V4 permit 10
+ match ip address prefix-list BGP-ANNOUNCE-V4
+exit
+!
+{% if 'IPv6' in bgp_networks and bgp_networks['IPv6'] | length %}
+route-map EXPORT-BGP-V6 permit 10
+ match ipv6 address prefix-list BGP-ANNOUNCE-V6
+exit
+!
+{% endif %}
+route-map ACCEPT-IN permit 10
+exit
+!
+line vty
+!
